@@ -1,0 +1,4 @@
+dist/
+AGENTS.md
+*.log
+*.tmp
