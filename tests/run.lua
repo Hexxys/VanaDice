@@ -175,21 +175,34 @@ local function pop(n) stack=stack-(n or 1); assert(stack>=0) end
 local function point(p)
     assert(p[1]>=0 and p[1]<=width and p[2]>=0 and p[2]<=height,table.concat(p,','))
 end
-local function size(s) return #s*8,16 end
+local fonts = {16}
+local function fontSize() return fonts[#fonts] end
+local function pushFont(_,value) push(); fonts[#fonts+1]=value end
+local function popFont() pop(); table.remove(fonts) end
+local function size(s) return #s*fontSize()/2,fontSize() end
+local box, badgeText
 local draw = {
     AddText=function(_,p,_,str)
         point(p)
-        point({p[1]+size(str),p[2]+16})
+        local w,h = size(str)
+        point({p[1]+w,p[2]+h})
+        if #fonts == 3 then
+            local a,b = box[1],box[2]
+            assert(p[1]>=a[1] and p[2]>=a[2] and p[1]+w<=b[1] and p[2]+h<=b[2])
+            assert(math.abs(2*p[1]+w-a[1]-b[1])<0.01 and math.abs(2*p[2]+h-a[2]-b[2])<0.01)
+            assert(h>fonts[2]*1.5)
+            badgeText = str
+        end
         log[str]=true
     end,
     AddCircleFilled=function(_,p) point(p) end,
-    AddRectFilled=function(_,p,q) point(p); point(q) end,
+    AddRectFilled=function(_,p,q) point(p); point(q); box={p,q} end,
 }
 local im = {
     Begin=yes, End=noop, BeginChild=yes, EndChild=noop, SameLine=noop, Separator=noop,
-    GetFont=noop, GetFontSize=function() return 16 end, GetTextLineHeight=function() return 16 end,
+    GetFont=noop, GetFontSize=fontSize, GetTextLineHeight=fontSize,
     GetTextLineHeightWithSpacing=function() return 20 end, CalcTextSize=size, GetColorU32=function(c) assert(c); return 1 end,
-    PushFont=push, PopFont=pop, PushStyleColor=push, PopStyleColor=pop, PushStyleVar=push, PopStyleVar=pop,
+    PushFont=pushFont, PopFont=popFont, PushStyleColor=push, PopStyleColor=pop, PushStyleVar=push, PopStyleVar=pop,
     SetNextWindowSize=function(sizes) width,height=unpack(sizes) end, SetNextWindowPos=noop,
     GetCursorScreenPos=function() return 10,8 end, GetWindowDrawList=function() return draw end,
     InvisibleButton=noop, IsItemClicked=noop, IsItemActive=noop, IsAnyItemActive=noop,
@@ -255,6 +268,17 @@ hooks.packet_in({id=0x028,data=double})
 frame()
 eq(log['Double-Up 34s'],true)
 eq(log['3 + 4'],true)
+eq(log['Lucky: 4'],true)
+eq(log['Unlucky: 8'],true)
+eq(log['Safe  66.7%'],true)
+eq(log['Bust  33.3%'],true)
+player.GetBuffs=function() return {317,308,357} end
+now=112
+frame()
+eq(log['Snake Eye'],true)
+eq(log['Unlucky: 8'],true)
+eq(log['Safe  100%'],true)
+eq(log['Bust  0%'],true)
 command('/vd hide')
 eq(log['Chaos Roll'],nil)
 command('/vd show')
@@ -264,6 +288,7 @@ eq(cfg.locked,true)
 hooks.packet_in({id=0x028,data=busted})
 frame()
 eq(log.BUST,true)
+eq(log['Unlucky: 8'],true)
 hooks.packet_in({id=0x00A})
 frame()
 eq(log['Chaos Roll'],nil)
@@ -273,6 +298,20 @@ eq(next(log),nil)
 local ui = require('vdmenu').new()
 local hud = require('vdhud')
 ui.preview,cfg.active=true,true
+for _,scale in ipairs({0.75,1,2}) do
+    cfg.scale = scale
+    for _,n in ipairs({1,10,11}) do
+        ui.total,log,badgeText = n,{},nil
+        hud.render(ui,cfg,{},now)
+        eq(badgeText,tostring(n))
+        eq(log['Lucky: 4'],true)
+        eq(log['Unlucky: 8'],true)
+        eq(log['Lucky* 4'],nil)
+        eq(log['Unlucky! 8'],nil)
+        eq(#fonts,1)
+    end
+end
+cfg.scale = 1
 for _,roll in ipairs(R.list) do
     ui.example=roll
     for n=1,11 do

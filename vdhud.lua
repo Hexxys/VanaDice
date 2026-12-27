@@ -56,6 +56,15 @@ local function drawForecast(draw, c, x, y, w, line, f)
     text(x+w-im.CalcTextSize(risk),by+gap*2,f.bust > 0 and 'bust' or 'muted',risk)
 end
 
+local badgeScale = 1.7
+local function drawBadge(draw, c, x, y, width, height, badge)
+    draw:AddRectFilled({x,y},{x+width,y+height},im.GetColorU32(c.tile),5)
+    im.PushFont(im.GetFont(), im.GetFontSize()*badgeScale)
+    local tw,th = im.CalcTextSize(badge.text)
+    draw:AddText({x+(width-tw)/2,y+(height-th)/2},im.GetColorU32(c[badge.kind]),badge.text)
+    im.PopFont()
+end
+
 local function sample(ui, now)
     local r = {roll=ui.example, total=ui.total, sequence=tostring(ui.total),
         finished=ui.total==11, deadline=now+32}
@@ -78,12 +87,15 @@ function H.render(ui, cfg, state, now)
     im.PushFont(im.GetFont(), im.GetFontSize()*cfg.scale)
     local c, line = cfg.colors, im.GetTextLineHeight()
     local gap = math.ceil(line*.28)
+    local badgeHeight = 2*line+gap
+    local badgeWidth = math.ceil(math.max(badgeHeight,im.CalcTextSize('10')*badgeScale+gap*2))
+    local indent = badgeWidth+gap*2
     local w = math.ceil(math.max(im.CalcTextSize('BUST')*6+gap*17,
-        im.CalcTextSize("Companion's Roll   Double-Up 45s")+line*4,
-        im.CalcTextSize('Lucky* 5   Unlucky! 10   Total 10')+line*2))
-    local rows, h = {}, 0
-    local function row(left, ink, right, accent, badge)
-        rows[#rows+1] = {top=h, left=left, ink=ink, right=right, accent=accent, badge=badge}
+        im.CalcTextSize("Companion's Roll   Double-Up 45s")+math.max(line*4,indent),
+        im.CalcTextSize('Lucky: 5   Unlucky: 10')+indent))
+    local rows, h, badge = {}, 0
+    local function row(left, ink, right, accent, inset)
+        rows[#rows+1] = {top=h, left=left, ink=ink, right=right, accent=accent, inset=inset}
         h = h+line+gap
     end
     if ui.preview then row('PREVIEW','eleven') end
@@ -93,13 +105,12 @@ function H.render(ui, cfg, state, now)
         local status = r.finished and '' or labels[kind]
         local seconds = r.deadline and math.max(0,math.ceil(r.deadline-now))
         local timer = 'Double-Up ' .. (seconds and seconds .. 's' or '?')
-        local badge = r.bust and 'X' or tostring(r.total)
+        badge = {top=h, text=r.bust and 'X' or tostring(r.total), kind=kind}
         local title = r.finished and (r.bust and 'BUST' or 'XI  /  Perfect') or timer
         local color = r.finished and kind or (seconds and seconds <= 5 and 'unlucky' or 'muted')
+        row(roll.name,'normal',title,color,indent)
+        row('Lucky: ' .. roll.lucky,'lucky','Unlucky: ' .. roll.unlucky,'unlucky',indent)
         h = h+gap
-        row(roll.name,'normal',title,color,{badge,kind})
-        h = h+gap*2
-        row('Lucky* ' .. roll.lucky,'lucky','Unlucky! ' .. roll.unlucky,'unlucky')
         if cfg.history and not r.bust then
             local seq = r.sequence
             if im.CalcTextSize(seq)+im.CalcTextSize(status)+gap*3 > w then
@@ -132,6 +143,7 @@ function H.render(ui, cfg, state, now)
         for _,a in ipairs(extras) do
             local kind = rolls.kind(a.roll,a.total)
             local value = labels[kind] .. '  ' .. a.total
+            if kind == 'lucky' or kind == 'unlucky' then value = labels[kind] .. ': ' .. a.total end
             row(a.roll.name,'normal',value,kind)
         end
     end
@@ -145,18 +157,12 @@ function H.render(ui, cfg, state, now)
     if im.Begin('VanaDice##hud',ui.shown,cfg.locked and bit.bor(flags,ImGuiWindowFlags_NoInputs) or flags) then
         local x,y = im.GetCursorScreenPos()
         local draw = im.GetWindowDrawList()
+        if badge then drawBadge(draw,c,x,y+badge.top,badgeWidth,badgeHeight,badge) end
         for _,v in ipairs(rows) do
-            local top, left = y+v.top, x
+            local top, left = y+v.top, x+(v.inset or 0)
             if v.forecast then
                 drawForecast(draw,c,x,top,w,line,v.forecast)
             else
-                if v.badge then
-                    local size = line*2
-                    draw:AddRectFilled({x,top-gap},{x+size,top+line+gap},im.GetColorU32(c.tile),4)
-                    draw:AddText({x+(size-im.CalcTextSize(v.badge[1]))/2,top},
-                        im.GetColorU32(c[v.badge[2]]),v.badge[1])
-                    left = x+size+gap*2
-                end
                 draw:AddText({left,top},im.GetColorU32(c[v.ink]),v.left)
                 if v.right then
                     draw:AddText({x+w-im.CalcTextSize(v.right),top},im.GetColorU32(c[v.accent]),v.right)
